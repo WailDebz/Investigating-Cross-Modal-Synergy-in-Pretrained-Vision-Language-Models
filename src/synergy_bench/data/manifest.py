@@ -23,7 +23,7 @@ from typing import Sequence
 
 import pandas as pd
 
-BENCHMARK_VARIANTS: tuple[str, ...] = ("legacy_tp1", "vl_matched")
+BENCHMARK_VARIANTS: tuple[str, ...] = ("legacy_tp1", "vl_matched", "vl_color", "vl_orientation")
 SCENARIOS: tuple[str, ...] = ("A", "B", "C", "D", "E")
 SPLITS: tuple[str, ...] = ("train", "validation", "test")
 MANIFEST_COLUMNS: tuple[str, ...] = (

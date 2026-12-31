@@ -32,6 +32,7 @@ from .oracle import ORACLE_INFO
 from .render import RENDER_VERSION, UINT8_RANGE, render_chunked, render_uint8
 from .splits import make_split_manifest
 from .text import template_set
+from .visual import PIXEL_NOISE, TILT_DEGREES, VISUAL_RENDER_VERSION, VISUAL_VARIANTS, render_visual
 from .vl_matched import channel_sigmas, generate_latents, pixel_noise_std
 
 
@@ -55,6 +56,17 @@ class DatasetBundle:
         return render_uint8(row.obs_img, row.nuisance, pixel_noise_std(cfg.scenario), cfg.image.size,
                             cfg.data_seed, index)
 
+    def image_tensor(self, index: int) -> torch.Tensor:
+        """float32 [C, H, W] image in [0, 1] of sample ``index``."""
+        cfg = self.config
+        if cfg.benchmark_variant in VISUAL_VARIANTS:
+            row = self.latents.iloc[index]
+            rgb = render_visual(cfg.benchmark_variant, row.obs_img, row.nuisance, cfg.image.size,
+                                cfg.data_seed, index)
+            return torch.from_numpy(rgb.astype(np.float32) / 255.0).permute(2, 0, 1)
+        gray = torch.from_numpy(self.gray_image(index).astype(np.float32) / 255.0)
+        return gray.unsqueeze(0).repeat(cfg.image.channels, 1, 1)
+
 
 def _as_config(config) -> DataConfig:
     return config if isinstance(config, DataConfig) else load_data_config(config)
@@ -65,7 +77,10 @@ def _fractions(cfg: DataConfig) -> dict[str, float]:
 
 
 def _require_vl_matched(cfg: DataConfig) -> None:
-    if cfg.benchmark_variant != "vl_matched":
+    if cfg.benchmark_variant in VISUAL_VARIANTS:
+        if cfg.scenario != "C" or cfg.image.channels != 3:
+            raise ValueError(f"{cfg.benchmark_variant} requires scenario C and 3 image channels")
+    elif cfg.benchmark_variant != "vl_matched":
         raise ValueError("build_dataset supports benchmark_variant 'vl_matched'; "
                          "use synergy_bench.data.legacy for 'legacy_tp1'")
     template_set(cfg.text.template_set)
@@ -73,7 +88,8 @@ def _require_vl_matched(cfg: DataConfig) -> None:
 
 def _latents_and_manifest(cfg: DataConfig) -> tuple[pd.DataFrame, pd.DataFrame]:
     latents, y = generate_latents(cfg.scenario, cfg.n_samples, cfg.data_seed, cfg.text.noise, cfg.text.template_set)
-    manifest = make_split_manifest("vl_matched", cfg.scenario, cfg.data_seed, y, _fractions(cfg), cfg.split_seed)
+    manifest = make_split_manifest(cfg.benchmark_variant, cfg.scenario, cfg.data_seed, y, _fractions(cfg), cfg.split_seed)
+    latents["sample_id"] = manifest["sample_id"]
     return latents, manifest
 
 
@@ -90,6 +106,14 @@ def _metadata(cfg: DataConfig, manifest: pd.DataFrame, latents: pd.DataFrame) ->
     s_img, s_txt = channel_sigmas(cfg.scenario, cfg.text.noise)
     correct = latents.oracle_pred.to_numpy() == manifest.target.to_numpy()
     ts = template_set(cfg.text.template_set)
+    render = {"size": cfg.image.size, "channels": cfg.image.channels}
+    if cfg.benchmark_variant in VISUAL_VARIANTS:
+        render.update(version=VISUAL_RENDER_VERSION, image_tensor="float32 = uint8 / 255, RGB",
+                      tilt_degrees=TILT_DEGREES, pixel_noise_std=PIXEL_NOISE)
+    else:
+        render.update(version=RENDER_VERSION, uint8_range=list(UINT8_RANGE),
+                      image_tensor="float32 = uint8 / 255, grayscale replicated to all channels",
+                      pixel_noise_std=pixel_noise_std(cfg.scenario))
     return {
         "benchmark_variant": cfg.benchmark_variant,
         "scenario": cfg.scenario,
@@ -97,14 +121,7 @@ def _metadata(cfg: DataConfig, manifest: pd.DataFrame, latents: pd.DataFrame) ->
         "config_hash": config_hash(cfg),
         "manifest_hash": manifest_hash(manifest),
         "split_counts": {s: int((manifest.split == s).sum()) for s in SPLITS},
-        "render": {
-            "version": RENDER_VERSION,
-            "size": cfg.image.size,
-            "channels": cfg.image.channels,
-            "uint8_range": list(UINT8_RANGE),
-            "image_tensor": "float32 = uint8 / 255, grayscale replicated to all channels",
-            "pixel_noise_std": pixel_noise_std(cfg.scenario),
-        },
+        "render": render,
         "text": {
             "template_set": cfg.text.template_set,
             "words": list(ts["words"]),
@@ -151,6 +168,8 @@ def build_dataset(config, cache_dir: str | Path | None = None) -> DatasetBundle:
     metadata = _metadata(cfg, manifest, latents)
     cache = None
     if cache_dir is not None:
+        if cfg.benchmark_variant in VISUAL_VARIANTS:
+            raise ValueError("the grayscale image cache does not support visual variants")
         cache_dir = Path(cache_dir) / f"vl_matched_{cfg.scenario}_seed{cfg.data_seed}_{digest[:16]}"
         cache = _open_or_build_cache(cfg, latents, cache_dir, digest)
         (cache_dir / "config.json").write_bytes((config_to_canonical_json(cfg) + "\n").encode("utf-8"))
@@ -181,11 +200,10 @@ class VLMatchedDataset(Dataset):
     def __getitem__(self, k: int) -> dict:
         i = int(self.indices[k])
         b = self.bundle
-        gray = torch.from_numpy(b.gray_image(i).astype(np.float32) / 255.0)
         row = b.latents.iloc[i]
         item = {
             "sample_id": b.manifest.sample_id.iat[i],
-            "image": gray.unsqueeze(0).repeat(b.config.image.channels, 1, 1),
+            "image": b.image_tensor(i),
             "text": row.text,
             "target": torch.tensor(int(b.manifest.target.iat[i]), dtype=torch.int64),
             "availability": {"image": True, "text": True},
@@ -193,7 +211,7 @@ class VLMatchedDataset(Dataset):
         }
         if self.with_metadata:
             meta = {k: v.item() if hasattr(v, "item") else v for k, v in row.items() if k not in ("sample_id", "text")}
-            meta.update(split=self.split, render_version=RENDER_VERSION, template_set=b.config.text.template_set)
+            meta.update(split=self.split, render_version=b.metadata["render"]["version"], template_set=b.config.text.template_set)
             item["metadata"] = meta
         return item
 
