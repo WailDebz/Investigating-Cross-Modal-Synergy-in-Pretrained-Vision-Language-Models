@@ -1,0 +1,13 @@
+clip:
+  checkpoint: openai/clip-vit-base-patch32
+  revision: 3d74acf9a28c67741b2f4f2ea7635f0aaf6f0268
+data: ../phase1/data/vl_matched_C.yaml
+fractions: [0.05, 0.1, 0.25, 1.0]
+seeds: [0, 1, 2]
+batch_size: 32
+embedding_dim: 64
+hidden_dim: 64
+training:
+  epochs: 15
+  batches_per_epoch: 94  # same number of updates at every training size
+  learning_rates: [0.0003, 0.001]
