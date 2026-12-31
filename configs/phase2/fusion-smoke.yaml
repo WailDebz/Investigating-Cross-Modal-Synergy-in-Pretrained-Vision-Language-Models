@@ -1,0 +1,19 @@
+version: 1
+study: H1
+data: ../phase1/data/vl_matched_C.yaml
+clip:
+  checkpoint: openai/clip-vit-base-patch32
+  revision: 3d74acf9a28c67741b2f4f2ea7635f0aaf6f0268
+seeds: [0]
+batch_size: 4
+sample_limits:
+  train: 16
+  validation: 8
+  test: 8
+training:
+  epochs: 1
+  learning_rate: 0.003
+  patience: 1
+hidden_dim: 16
+projection_dim: 4
+heads: [linear, mlp, bilinear, late]
