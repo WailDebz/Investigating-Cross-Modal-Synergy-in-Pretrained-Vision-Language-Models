@@ -105,7 +105,9 @@ def run_adaptation(
             adaptive_fusion = _fusion(
                 "mlp", dimensions, inputs.config["hidden_dim"], inputs.config["projection_dim"]
             )
-            adapted = AdaptiveCLIPClassifier(encoder.model, encoder.processor, adaptive_fusion)
+            adapted = AdaptiveCLIPClassifier(
+                encoder.model, encoder.processor, adaptive_fusion, inputs.feature_stats
+            )
         before = {
             name: dict(adapted.model.named_parameters())[name].detach().cpu().clone()
             for name in adapted.trainable_encoder_names
@@ -113,7 +115,7 @@ def run_adaptation(
         prefix_before = frozen_prefix_digest(adapted)
         adapted_training = _train(
             adapted, inputs.raw["train"], inputs.raw["validation"],
-            inputs.config["training"], seed,
+            inputs.config.get("adapted_training", inputs.config["training"]), seed,
         )
         audit = audit_adaptation(adapted, before, prefix_before)
         adapted_identity = ExperimentIdentity(

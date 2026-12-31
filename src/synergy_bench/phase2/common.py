@@ -12,23 +12,17 @@ from typing import Any
 import yaml
 from torch import Tensor
 
-from synergy_bench.data import build_dataset, load_split
+from synergy_bench.data import load_split
 from synergy_bench.data.manifest import manifest_to_csv_bytes
-from synergy_bench.evaluation.cache import CacheMetadata, EmbeddingCache
-from synergy_bench.evaluation.core import runtime_metadata, timed_call
-from synergy_bench.evaluation.extraction import extract_to_cache
-from synergy_bench.experiment import (
-    _CombinedBatches,
-    _batches,
-    _embedding_batches,
-    _embedding_code_hash,
-)
+from synergy_bench.evaluation.core import runtime_metadata
+from synergy_bench.experiment import _batches
 from synergy_bench.models.contracts import ModelBatch
 from synergy_bench.models.foundation import FrozenCLIP
+from synergy_bench.phase2.common_2_1 import FrozenFeatures, open_dataset
 
 
 ClipFactory = Callable[[str, str], FrozenCLIP]
-PREPROCESSING_POLICY = "float01:no-rescale:normalized"
+PREPROCESSING_POLICY = "float01:no-rescale:normalized;train-subset-zscore"
 BASE_COMMIT = "f4dc7a2fdf922a9c81251be1ccf71347f99a8f62"
 
 
@@ -45,8 +39,10 @@ def load_config(path: str | Path, study: str) -> tuple[dict[str, Any], str]:
         "training", "hidden_dim", "projection_dim",
     }
     extra = {"heads"} if study == "H1" else {"head"}
-    if not isinstance(config, dict) or set(config) != common | extra:
-        raise ValueError(f"{study} config fields must be exactly {sorted(common | extra)}")
+    allowed = common | extra | ({"adapted_training"} if study == "H3" else set())
+    required = common | extra
+    if not isinstance(config, dict) or not required.issubset(config) or set(config) - allowed:
+        raise ValueError(f"{study} config fields must include {sorted(common | extra)}")
     if config["version"] != 1 or config["study"] != study:
         raise ValueError(f"expected {study} study config version 1")
     if not isinstance(config["data"], str) or not config["data"]:
@@ -67,14 +63,14 @@ def load_config(path: str | Path, study: str) -> tuple[dict[str, Any], str]:
         for value in limits.values()
     ):
         raise ValueError("positive train, validation, and test limits are required")
-    training = config["training"]
-    if set(training) != {"epochs", "learning_rate", "patience"} or any(
-        isinstance(training[name], bool) or not isinstance(training[name], int) or training[name] <= 0
-        for name in ("epochs", "patience")
-    ) or isinstance(training["learning_rate"], bool) or not isinstance(
-        training["learning_rate"], (int, float)
-    ) or training["learning_rate"] <= 0:
-        raise ValueError("training requires positive epochs, learning_rate, and patience")
+    for training in (config["training"], config.get("adapted_training", config["training"])):
+        if set(training) != {"epochs", "learning_rate", "patience"} or any(
+            isinstance(training[name], bool) or not isinstance(training[name], int) or training[name] <= 0
+            for name in ("epochs", "patience")
+        ) or isinstance(training["learning_rate"], bool) or not isinstance(
+            training["learning_rate"], (int, float)
+        ) or training["learning_rate"] <= 0:
+            raise ValueError("training requires positive epochs, learning_rate, and patience")
     for field in ("batch_size", "hidden_dim", "projection_dim"):
         value = config[field]
         if isinstance(value, bool) or not isinstance(value, int) or value <= 0:
@@ -92,11 +88,13 @@ class StudyInputs:
     config: Mapping[str, Any]
     config_hash: str
     manifest_hash: str
+    condition: str
     scenario: str
     selected_ids: Mapping[str, tuple[str, ...]]
     raw: Mapping[str, Sequence[ModelBatch]]
     embeddings: Mapping[str, Sequence[ModelBatch]]
     encoder: FrozenCLIP
+    feature_stats: Mapping[str, tuple[Tensor, Tensor]]
     extraction_seconds: float
     cache_hit: bool
     oracle_accuracy: float
@@ -113,7 +111,7 @@ def prepare_inputs(
     config, config_hash = load_config(config_path, study)
     artifacts = Path(artifacts)
     data_path = (config_path.parent / config["data"]).resolve()
-    bundle = build_dataset(data_path)
+    bundle = open_dataset(data_path, artifacts)
     raw = {
         split: _batches(load_split(bundle, split), config["batch_size"], config["sample_limits"][split])
         for split in ("train", "validation", "test")
@@ -139,49 +137,40 @@ def prepare_inputs(
     (manifests / f"selected-{bundle.config.scenario}-{config_hash[:16]}.json").write_text(
         json.dumps(selected_ids, indent=2) + "\n", encoding="utf-8"
     )
-    factory = clip_factory or (
-        lambda checkpoint, revision: FrozenCLIP.from_pretrained(revision, checkpoint)
-    )
-    encoder = factory(config["clip"]["checkpoint"], config["clip"]["revision"])
+    if clip_factory is None:
+        factory = FrozenCLIP.from_pretrained
+    else:
+        def factory(*, revision: str, model_id: str) -> FrozenCLIP:
+            return clip_factory(model_id, revision)
+    frozen = FrozenFeatures(bundle, config["clip"], artifacts, factory)
+    encoder = frozen.encoder
     if (encoder.model_id, encoder.revision) != (
         config["clip"]["checkpoint"], config["clip"]["revision"]
     ):
         raise ValueError("CLIP factory returned a different checkpoint or revision")
-    combined = _CombinedBatches([raw[split] for split in ("train", "validation", "test")])
-    cache_identity = digest({"data": bundle.config_hash, "selected_ids": selected_ids})
-    metadata = {
-        modality: CacheMetadata(
-            sample_manifest_hash=manifest_hash,
-            checkpoint=encoder.model_id,
-            revision=encoder.revision,
-            preprocessing_hash=digest({"checkpoint": encoder.model_id, "revision": encoder.revision,
-                                       "policy": PREPROCESSING_POLICY}),
-            code_hash=_embedding_code_hash(),
-            config_hash=cache_identity,
-            dtype="float32",
-            modality=modality,
-        )
-        for modality in ("image", "text")
+    train_rows = [frozen.row[sample_id] for sample_id in selected_ids["train"]]
+    feature_stats = {
+        name: (values[train_rows].mean(0), values[train_rows].std(0) + 1e-6)
+        for name, values in frozen.values.items()
     }
-    (sample_ids, features, cache_hit), extraction_seconds = timed_call(
-        extract_to_cache, encoder, combined, EmbeddingCache(artifacts / "embeddings"), metadata
-    )
-    expected_ids = sum((selected_ids[split] for split in ("train", "validation", "test")), ())
-    if sample_ids != expected_ids:
-        raise ValueError("frozen extraction changed selected sample order")
-    embedded = _embedding_batches(combined, features)
-    boundaries = [len(raw[split]) for split in ("train", "validation", "test")]
-    first, second = boundaries[0], boundaries[0] + boundaries[1]
+    features = frozen.standardized(selected_ids["train"])
     target_by_id = dict(zip(bundle.manifest.sample_id, bundle.manifest.target))
+    embedded = {
+        split: frozen.batches(
+            features, selected_ids[split], target_by_id, config["batch_size"]
+        )
+        for split in ("train", "validation", "test")
+    }
     oracle_by_id = dict(zip(bundle.latents.sample_id, bundle.latents.oracle_pred))
     oracle_accuracy = sum(
         oracle_by_id[sample_id] == target_by_id[sample_id]
         for sample_id in selected_ids["test"]
     ) / len(selected_ids["test"])
     return StudyInputs(
-        config, config_hash, manifest_hash, bundle.config.scenario, selected_ids, raw,
-        {"train": embedded[:first], "validation": embedded[first:second], "test": embedded[second:]},
-        encoder, extraction_seconds, cache_hit, float(oracle_accuracy),
+        config, config_hash, manifest_hash, bundle.config.benchmark_variant,
+        bundle.config.scenario, selected_ids, raw,
+        embedded, encoder, feature_stats, frozen.extraction_seconds,
+        frozen.cache_hit, float(oracle_accuracy),
     )
 
 

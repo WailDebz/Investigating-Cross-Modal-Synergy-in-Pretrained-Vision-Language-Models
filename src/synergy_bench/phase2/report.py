@@ -27,6 +27,7 @@ def record(inputs: StudyInputs, result: RunResult, audit: Mapping[str, Any] | No
     return {
         **asdict(result),
         "study": inputs.config["study"],
+        "condition": inputs.condition,
         "scenario": inputs.scenario,
         "checkpoint": inputs.config["clip"]["checkpoint"],
         "revision": inputs.config["clip"]["revision"],
@@ -61,15 +62,17 @@ def summarize(rows: Sequence[Mapping[str, Any]]) -> list[dict[str, Any]]:
             if metric in {"cache_hit", "best_validation_loss"}:
                 continue
             key = (
-                row["study"], row["scenario"], row["config_hash"], row["family"],
+                row["study"], row.get("condition", "vl_matched"), row["scenario"],
+                row["config_hash"], row["family"],
                 "+".join(row["modalities"]), row["head"], metric,
             )
             groups.setdefault(key, []).append(float(value))
     output = []
     for key, values in sorted(groups.items()):
-        study, scenario, config_hash, family, modalities, head, metric = key
+        study, condition, scenario, config_hash, family, modalities, head, metric = key
         output.append({
-            "study": study, "scenario": scenario, "config_hash": config_hash,
+            "study": study, "condition": condition, "scenario": scenario,
+            "config_hash": config_hash,
             "family": family, "modalities": modalities, "head": head, "metric": metric,
             "mean": mean(values), "std": stdev(values) if len(values) > 1 else 0.0,
             "n": len(values),
@@ -93,7 +96,7 @@ def build_report(raw_path: str | Path, table_path: str | Path, figure_path: str 
     bars = []
     for index, row in enumerate(accuracy):
         y = 35 + index * line_height
-        label = f"{row['scenario']} {row['family']} {row['head']} {row['modalities']}"
+        label = f"{row['condition']} {row['family']} {row['head']} {row['modalities']}"
         bar_width = 330 * float(row["mean"])
         bars.append(f'<text x="8" y="{y + 13}" font-size="11">{escape(label)}</text>')
         bars.append(f'<rect x="385" y="{y}" width="{bar_width:.1f}" height="16" fill="#4c78a8"/>')
