@@ -5,6 +5,9 @@ from-scratch image/text encoders, frozen CLIP embeddings, and final-block CLIP
 adaptation on identical samples and splits. It does not claim results for the Phase 2
 H1-H3 research hypotheses.
 
+The completed bounded Phase 1 scope and its limits are in
+[the handoff](docs/planning/phase-1-handoff.md).
+
 ## Setup
 
 Python 3.10 or newer is required. Python 3.11 is the tested version.
@@ -33,7 +36,24 @@ samples, four validation samples, and four locked-test samples. It validates the
 pipeline; its metrics are not research conclusions. A cached rerun avoids CLIP feature
 extraction and should be faster.
 
-The predeclared full matrix is available for suitable compute:
+For the Phase 1 university-project handoff, run the bounded three-seed comparison:
+
+```bash
+scripts/reproduce_phase1.sh course
+```
+
+It uses the same 5,000-sample Scenario C manifest and fixed splits, selects 32 training,
+16 validation, and 16 test examples, and exercises all three model families. Small
+A/E scratch-versus-frozen sanity runs and image-only/text-only Scenario C baselines
+check the comparison.
+The output includes
+the selected sample IDs, a text-aware oracle diagnostic on the selected test set,
+image-missing and text-missing accuracy, hardware/software metadata, raw per-seed rows,
+and mean/standard-deviation summaries.
+It is a pipeline handoff, not a hypothesis test: the selected subsets are intentionally
+small. Phase 2 owns the more substantial H1-H3 comparisons.
+
+An optional, substantially more expensive full matrix remains available:
 
 ```bash
 scripts/reproduce_phase1.sh full
@@ -46,10 +66,10 @@ Generated files are written under:
 
 ```text
 artifacts/
-├── configs/       # exact experiment snapshots
+├── configs/       # exact experiment snapshots and runtime metadata
 ├── embeddings/    # sample-aligned frozen CLIP cache
 ├── figures/       # accuracy.svg
-├── manifests/     # Phase 1.1 split manifests
+├── manifests/     # Phase 1.1 split manifests and selected sample IDs
 ├── results/       # append-ready raw result records
 └── tables/        # summary.csv
 ```

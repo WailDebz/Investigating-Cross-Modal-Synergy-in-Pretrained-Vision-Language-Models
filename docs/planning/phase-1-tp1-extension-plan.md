@@ -1,6 +1,6 @@
 # Phase 1 Plan: Research-Grade Extension of TP1
 
-Status: proposed for discussion and approval  
+Status: original research-grade proposal; the bounded university handoff is documented in [phase-1-handoff.md](phase-1-handoff.md)
 Scope: Phase 1 only - the common experimental foundation and TP1 extension  
 Primary track context: Track 1 (Synergy)  
 Out of scope: the full H1-H3 hypothesis experiments and all Phase 2 conclusions

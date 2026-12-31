@@ -33,7 +33,8 @@ Phase 1.1 provides:
 The integration runner now consumes these loaders directly, writes the exact manifest,
 and runs all three model families on identical sample IDs. The committed integration
 test uses a CLIP test double; `scripts/reproduce_phase1.sh smoke` additionally exercises
-the pinned real checkpoint.
+the pinned real checkpoint. Two-modality runs also report image-missing and text-missing
+accuracy using the same final test samples and availability-mask policy.
 
 ## Scientific reporting rules
 
@@ -53,5 +54,6 @@ scripts/reproduce_phase1.sh smoke
 ```
 
 This runs tests and training, then regenerates `artifacts/tables/summary.csv` and
-`artifacts/figures/accuracy.svg` from `artifacts/results/raw.jsonl`. Use `full` only on
-appropriate compute; its three-seed 5,000-sample matrix is intentionally much larger.
+`artifacts/figures/accuracy.svg` from `artifacts/results/raw.jsonl`. The `course`
+configuration is the bounded three-seed Phase 1 handoff. Use `full` only on appropriate
+compute; its 5,000-sample matrix is intentionally much larger.
