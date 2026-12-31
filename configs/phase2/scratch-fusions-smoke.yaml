@@ -1,0 +1,14 @@
+version: 1
+data: data/vl_matched_C_smoke.yaml
+seeds: [0]
+batch_size: 4
+sample_limits:
+  train: 32
+  validation: 8
+  test: 8
+training:
+  epochs: 1
+  learning_rate: 0.001
+  patience: 1
+embedding_dim: 8
+hidden_dim: 8
