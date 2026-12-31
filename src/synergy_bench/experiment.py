@@ -8,6 +8,7 @@ from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
+import torch
 import yaml
 from torch import Tensor
 from torch.utils.data import default_collate
@@ -16,11 +17,11 @@ from .data import build_dataset, load_split
 from .data.manifest import manifest_to_csv_bytes
 from .evaluation.cache import CacheMetadata, EmbeddingCache
 from .evaluation.contracts import RunResult
-from .evaluation.core import timed_call
+from .evaluation.core import binary_metrics, mark_missing, runtime_metadata, timed_call
 from .evaluation.extraction import extract_to_cache
 from .evaluation.reporting import write_results
 from .evaluation.runner import ExperimentIdentity, evaluate_model
-from .evaluation.training import fit_binary
+from .evaluation.training import fit_binary, predict_logits
 from .models.adaptation import AdaptiveCLIPClassifier
 from .models.contracts import ModelBatch, adapt_batch, seeded_model_init
 from .models.foundation import FrozenCLIP
@@ -235,19 +236,36 @@ def _train(
     training: Mapping[str, Any],
     seed: int,
 ):
-    return fit_binary(
-        model,
-        train_batches,
-        validation_batches,
-        epochs=int(training["epochs"]),
-        learning_rate=float(training["learning_rate"]),
-        patience=int(training["patience"]),
-        seed=seed,
-    )
+    with seeded_model_init(seed):
+        return fit_binary(
+            model,
+            train_batches,
+            validation_batches,
+            epochs=int(training["epochs"]),
+            learning_rate=float(training["learning_rate"]),
+            patience=int(training["patience"]),
+            seed=seed,
+        )
 
 
 def _default_clip_factory(checkpoint: str, revision: str) -> FrozenCLIP:
     return FrozenCLIP.from_pretrained(revision=revision, model_id=checkpoint)
+
+
+def _missingness_metrics(
+    model, batches: Sequence[ModelBatch], modalities: Sequence[str]
+) -> dict[str, float]:
+    if set(modalities) != {"image", "text"}:
+        return {}
+    metrics = {}
+    for modality in ("image", "text"):
+        missing_batches = [
+            mark_missing(batch, modality, torch.ones_like(batch.targets, dtype=torch.bool))
+            for batch in batches
+        ]
+        logits, targets = predict_logits(model, missing_batches)
+        metrics[f"{modality}_missing_accuracy"] = binary_metrics(logits, targets)["accuracy"]
+    return metrics
 
 
 def run_phase1(
@@ -268,6 +286,9 @@ def run_phase1(
     (artifacts / "configs").mkdir(exist_ok=True)
     (artifacts / "configs" / f"{root_hash}.json").write_text(
         json.dumps(config, indent=2, sort_keys=True) + "\n", encoding="utf-8"
+    )
+    (artifacts / "configs" / f"{root_hash}.runtime.json").write_text(
+        json.dumps(runtime_metadata(), indent=2, sort_keys=True) + "\n", encoding="utf-8"
     )
 
     results: list[RunResult] = []
@@ -290,6 +311,16 @@ def run_phase1(
             for split in ("train", "validation", "test")
         }
         reference_ids = {split: batches.sample_ids for split, batches in raw_batches.items()}
+        (manifests / f"selected-{bundle.config.scenario}-{run_hash[:16]}.json").write_text(
+            json.dumps(reference_ids, indent=2) + "\n", encoding="utf-8"
+        )
+        target_by_id = dict(zip(bundle.manifest.sample_id, bundle.manifest.target))
+        oracle_by_id = dict(zip(bundle.latents.sample_id, bundle.latents.oracle_pred))
+        oracle_accuracy = sum(
+            oracle_by_id[sample_id] == target_by_id[sample_id]
+            for sample_id in reference_ids["test"]
+        ) / len(reference_ids["test"])
+        oracle_metric = {"text_aware_oracle_accuracy": float(oracle_accuracy)}
         modalities = tuple(experiment["modalities"])
         model_config = config["model"]
 
@@ -364,7 +395,14 @@ def run_phase1(
                         model, raw_batches["train"], raw_batches["validation"], config["training"], seed
                     )
                     results.append(
-                        evaluate_model(model, raw_batches["test"], identity, training=training)
+                        evaluate_model(
+                            model, raw_batches["test"], identity,
+                            training=training,
+                            extra_metrics={
+                                **oracle_metric,
+                                **_missingness_metrics(model, raw_batches["test"], modalities),
+                            },
+                        )
                     )
                 elif family == "frozen_clip":
                     if frozen_data is None:
@@ -392,7 +430,11 @@ def run_phase1(
                             identity,
                             training=training,
                             extraction_seconds=extraction_seconds,
-                            extra_metrics={"cache_hit": float(cache_hit)},
+                            extra_metrics={
+                                **oracle_metric,
+                                **_missingness_metrics(model, batches["test"], modalities),
+                                "cache_hit": float(cache_hit),
+                            },
                         )
                     )
                 elif family == "adapted_clip":
@@ -412,7 +454,14 @@ def run_phase1(
                         model, raw_batches["train"], raw_batches["validation"], config["training"], seed
                     )
                     results.append(
-                        evaluate_model(model, raw_batches["test"], identity, training=training)
+                        evaluate_model(
+                            model, raw_batches["test"], identity,
+                            training=training,
+                            extra_metrics={
+                                **oracle_metric,
+                                **_missingness_metrics(model, raw_batches["test"], modalities),
+                            },
+                        )
                     )
                 else:  # guarded by config validation
                     raise ValueError(f"unsupported family {family!r}")

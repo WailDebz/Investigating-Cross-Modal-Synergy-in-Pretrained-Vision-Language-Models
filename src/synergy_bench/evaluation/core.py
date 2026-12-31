@@ -101,10 +101,13 @@ def timed_call(function: Callable[..., T], *args: Any, **kwargs: Any) -> tuple[T
 
 
 def runtime_metadata() -> dict[str, Any]:
+    from importlib.metadata import version
+
     return {
         "python": sys.version.split()[0],
         "platform": platform.platform(),
         "torch": torch.__version__,
+        "transformers": version("transformers"),
         "cuda_available": torch.cuda.is_available(),
         "cuda_device": torch.cuda.get_device_name(0) if torch.cuda.is_available() else None,
     }

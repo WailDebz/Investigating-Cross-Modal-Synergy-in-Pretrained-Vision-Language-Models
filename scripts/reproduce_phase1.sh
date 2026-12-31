@@ -3,8 +3,8 @@ set -eu
 
 MODE=${1:-smoke}
 case "$MODE" in
-  smoke|full) ;;
-  *) echo "usage: $0 [smoke|full]" >&2; exit 2 ;;
+  smoke|course|full) ;;
+  *) echo "usage: $0 [smoke|course|full]" >&2; exit 2 ;;
 esac
 
 RESULTS=artifacts/results/raw.jsonl
