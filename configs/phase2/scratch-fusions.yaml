@@ -1,0 +1,14 @@
+version: 1
+data: ../phase1/data/vl_matched_C.yaml
+seeds: [0, 1, 2]
+batch_size: 32
+sample_limits:
+  train: 1000
+  validation: 500
+  test: 500
+training:
+  epochs: 10
+  learning_rate: 0.001
+  patience: 3
+embedding_dim: 64
+hidden_dim: 64

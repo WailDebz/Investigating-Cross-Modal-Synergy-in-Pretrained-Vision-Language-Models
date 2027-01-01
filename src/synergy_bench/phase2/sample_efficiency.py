@@ -28,10 +28,16 @@ KEYS = ("family", "fraction", "seed")
 GRID = 4
 
 
-def scratch_model(vocabulary: TextVocabulary, hidden_dim: int, dim: int, grid: int) -> ScratchClassifier:
-    head = MLPFusionHead(scratch_input_dims(MODALITIES, dim), hidden_dim=hidden_dim)
+def scratch_model(
+    vocabulary: TextVocabulary,
+    hidden_dim: int,
+    dim: int,
+    grid: int,
+    modalities: tuple[str, ...] = MODALITIES,
+) -> ScratchClassifier:
+    head = MLPFusionHead(scratch_input_dims(modalities, dim), hidden_dim=hidden_dim)
     model = ScratchClassifier(head, vocabulary, embedding_dim=dim)
-    if grid > 1:
+    if grid > 1 and "image" in modalities:
         network = model.encoders["image"].network
         network[6] = nn.AdaptiveAvgPool2d(grid)
         network[8] = nn.Linear(network[8].in_features * grid**2, dim)

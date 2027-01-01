@@ -19,6 +19,7 @@ dependencies = [
 
 [project.optional-dependencies]
 dev = ["pytest>=8.0"]
+study = ["scikit-learn>=1.4", "matplotlib>=3.8"]
 legacy = ["scikit-learn>=1.4", "matplotlib>=3.8", "jupyter"]
 
 [tool.setuptools.packages.find]

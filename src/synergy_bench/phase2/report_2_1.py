@@ -4,7 +4,7 @@
 """
 from __future__ import annotations
 
-import sys
+import argparse
 from pathlib import Path
 
 import matplotlib
@@ -28,7 +28,7 @@ def summarize(rows: pd.DataFrame, keys: list[str], values: list[str]) -> pd.Data
     return table.reset_index()
 
 
-def build(artifacts="artifacts") -> None:
+def build(artifacts="artifacts", *, probes_only: bool = False) -> None:
     root = Path(artifacts)
     for name in ("tables", "figures"):
         (root / name).mkdir(parents=True, exist_ok=True)
@@ -48,6 +48,9 @@ def build(artifacts="artifacts") -> None:
              ylabel="Test accuracy", ylim=(0.4, 1.02))
     axis.legend(frameon=False, fontsize=8, loc="upper center", bbox_to_anchor=(0.5, 1.2), ncol=3)
     _save(figure, root / "figures" / "phase2_probes")
+
+    if probes_only:
+        return
 
     rows = pd.read_csv(root / "results" / "phase2_sample_efficiency.csv")
     values = ["metric_accuracy", "metric_image_missing_accuracy", "metric_text_missing_accuracy",
@@ -77,4 +80,8 @@ def _save(figure, stem: Path) -> None:
 
 
 if __name__ == "__main__":
-    build(*sys.argv[1:])
+    parser = argparse.ArgumentParser(description="Report Phase 2.1 experiments")
+    parser.add_argument("artifacts", nargs="?", default="artifacts")
+    parser.add_argument("--probes-only", action="store_true")
+    args = parser.parse_args()
+    build(args.artifacts, probes_only=args.probes_only)

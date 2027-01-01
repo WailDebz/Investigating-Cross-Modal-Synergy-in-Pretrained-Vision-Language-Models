@@ -48,11 +48,26 @@ def changed_parameter_names(model: nn.Module, before: Mapping[str, Tensor]) -> t
 class AdaptiveCLIPClassifier(nn.Module):
     """Final-block CLIP adaptation on raw images/text; no final-embedding cache."""
 
-    def __init__(self, model: nn.Module, processor: Any, fusion: _ProjectedHead) -> None:
+    def __init__(
+        self,
+        model: nn.Module,
+        processor: Any,
+        fusion: _ProjectedHead,
+        feature_stats: Mapping[str, tuple[Tensor, Tensor]] | None = None,
+    ) -> None:
         super().__init__()
         self.model = model
         self.processor = processor
         self.fusion = fusion
+        self.standardize_features = feature_stats is not None
+        if feature_stats is not None:
+            if set(feature_stats) != {"image", "text"}:
+                raise ValueError("feature statistics require image and text")
+            for name, (mean, scale) in feature_stats.items():
+                if mean.shape != scale.shape or mean.ndim != 1 or (scale <= 0).any():
+                    raise ValueError("feature statistics must be positive vectors")
+                self.register_buffer(f"feature_mean_{name}", mean.detach().clone())
+                self.register_buffer(f"feature_scale_{name}", scale.detach().clone())
         self.trainable_encoder_names = configure_final_block_adaptation(model)
 
     def forward(self, batch: ModelBatch) -> Tensor:
@@ -82,5 +97,11 @@ class AdaptiveCLIPClassifier(nn.Module):
                 dim=1,
             ),
         }
+        if self.standardize_features:
+            embeddings = {
+                name: (values - getattr(self, f"feature_mean_{name}"))
+                / getattr(self, f"feature_scale_{name}")
+                for name, values in embeddings.items()
+            }
         availability = {name: batch.availability[name] for name in self.fusion.modalities}
         return self.fusion(embeddings, availability)

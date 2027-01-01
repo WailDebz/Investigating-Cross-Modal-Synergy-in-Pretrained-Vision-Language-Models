@@ -1,9 +1,8 @@
 # Investigating Cross-Modal Synergy in Vision-Language Models
 
-Phase 1 provides a reproducible extension of the original TP1 benchmark. It compares
-from-scratch image/text encoders, frozen CLIP embeddings, and final-block CLIP
-adaptation on identical samples and splits. It does not claim results for the Phase 2
-H1-H3 research hypotheses.
+This university study extends the TP1 benchmark with matched synthetic image and
+caption data. Phase 1 establishes the reproducible data and model contracts. Phase 2
+tests fusion, sample efficiency, and lightweight CLIP adaptation with three seeds.
 
 The completed bounded Phase 1 scope and its limits are in
 [the handoff](docs/planning/phase-1-handoff.md).
@@ -15,7 +14,7 @@ Python 3.10 or newer is required. Python 3.11 is the tested version.
 ```bash
 python3.11 -m venv .venv
 source .venv/bin/activate
-python -m pip install -e '.[dev]'
+python -m pip install -e '.[dev,study]'
 ```
 
 The first foundation-model run downloads the pinned CLIP ViT-B/32 revision. Model
@@ -85,3 +84,31 @@ artifacts/
 - Zero-shot CLIP is applicable only to scenarios declared in
   `configs/phase1/models/zero_shot_applicability.json`.
 - The smoke workflow is an engineering check, not evidence for Phase 2 hypotheses.
+
+## Reproduce the complete study
+
+From an activated environment, run:
+
+```bash
+scripts/reproduce_all.sh
+```
+
+The command runs tests and all Phase 1 and Phase 2 experiments, then rebuilds every
+CSV table and SVG figure under `artifacts/`. It may take considerable time on a CPU.
+To regenerate tables and figures from existing raw results without retraining, run:
+
+```bash
+scripts/reproduce_all.sh report
+```
+
+Walid's original H2 raw per-seed CSV was not committed. Until the full H2 run
+finishes, report mode replots the rounded aggregates he recorded in
+`docs/phase-2.1-methods.md` and labels that figure as a published aggregate.
+The full run writes fresh per-seed rows and then uses them for the H2 report.
+
+The full H1 fusion comparison, H3 colour and orientation comparisons, scratch early,
+intermediate and late fusion, and applicable A/E zero-shot CLIP runs use their pinned
+configs in `configs/phase2/`. Phase 2.1's representation and sample-efficiency studies
+use the same cached CLIP embeddings and manifests. Generated results and downloaded
+model weights are ignored by Git. See [the final results note](docs/phase-2-final-results.md)
+for the measured outcomes and limits.
