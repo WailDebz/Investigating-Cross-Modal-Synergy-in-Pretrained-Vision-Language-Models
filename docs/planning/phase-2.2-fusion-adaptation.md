@@ -1,9 +1,10 @@
 # Phase 2.2 — Fusion and adaptation experiments
 
-Current status: the Scenario C H1/H3 studies, reproducible commands, tests, and
-analysis are implemented on `phase2/2.2-fusion-adaptation`. See
-[the Phase 2.2 results note](phase-2.2-results.md). The visual-condition H3 run and
-joint interpretation remain dependent on Walid's Phase 2.1 branch.
+Current status: Phase 2.1 has merged into `main`. The larger H1 study and the
+visual-condition H3 studies use its common data and frozen-feature contracts. See
+[the final results note](../phase-2-final-results.md) for the integrated outcomes;
+[the Phase 2.2 pilot note](phase-2.2-results.md) remains as a record of the initial
+small run.
 
 Owner: **Wail DEBZ (Student B)**
 

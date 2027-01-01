@@ -1,6 +1,8 @@
 # Phase 2.2 methods and results: Scenario C
 
-Status: primary C study run; visual-difficulty follow-up awaits the Phase 2.1 condition.
+Status: this note preserves the first small Scenario C pilot. The completed full
+study and the integrated visual-condition runs are documented in
+[the final results note](../phase-2-final-results.md).
 
 ## Reproduce
 
@@ -79,10 +81,9 @@ adaptation recovered the needed visual attribute. The adapted run reached about
 not an isolated model-memory measurement. The frozen feature extraction was shared
 across heads and must not be summed per row.
 
-## Pending joint input
+## Historical interpretation
 
-The Phase 2.1 branch and its agreed simple-versus-fine visual condition have not
-been published. Phase 2.2's adaptation runner accepts any compatible data config
-through `--config`, so the small H3 comparison can be repeated after that condition
-is merged, using its exact manifest. Walid's probe/H2 rows and both students' review
-are also needed before a joint H1–H3 interpretation or final report claim.
+This pilot used too few examples to resolve H1 or H3. Phase 2.1 subsequently added
+the colour and orientation conditions and identified the need for training-subset
+standardization of frozen CLIP features. The full studies use those conditions and
+the shared preprocessing contract.
